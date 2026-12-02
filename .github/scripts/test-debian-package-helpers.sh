@@ -28,6 +28,30 @@ ln -s libindi-test.so.1 "$provider_root/usr/lib/libindi-test.so"
 gcc -o "$consumer_root/usr/bin/indi-test" "$test_root/consumer.c" \
   -L"$provider_root/usr/lib" -lindi-test
 
+# Exercise the early packaging path too: make_deb_pkgs copies upstream
+# debian/ into the isolated build directory before invoking dh_shlibdeps.
+packaging_root="$test_root/packaging"
+mkdir -p "$packaging_root/debian/indi-test-driver/usr/bin"
+cp "$consumer_root/usr/bin/indi-test" "$packaging_root/debian/indi-test-driver/usr/bin/"
+cat > "$packaging_root/debian/control" <<'EOF'
+Source: indi-test-driver
+
+Package: indi-test-driver
+Architecture: any
+Description: Test early Debian dependency generation
+EOF
+shlibs="$packaging_root/debian/shlibs.local"
+touch "$shlibs"
+debian_write_private_shlibs "$shlibs" libindi1 "$provider_root"
+sort -u -o "$shlibs" "$shlibs"
+grep -Fxq 'libindi-test 1 libindi1' "$shlibs"
+early_depends="$(cd "$packaging_root" && dpkg-shlibdeps -O \
+  "-l$provider_root/usr/lib" -e debian/indi-test-driver/usr/bin/indi-test)"
+[[ "$early_depends" == *libindi1* && "$early_depends" == *libc6* ]] || {
+  echo "Early packaging dependency scan failed: $early_depends" >&2
+  exit 1
+}
+
 generated="$(debian_generate_shlib_depends \
   indi-test-driver \
   "$consumer_root" \

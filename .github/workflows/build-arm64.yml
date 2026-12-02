@@ -245,6 +245,22 @@ jobs:
           equivs-build control
           dpkg -i "libindi-dev_${INDI_CORE_VERSION}_all.deb"
 
+      - name: Provide INDI Core shlibs metadata for indi-tyr
+        run: |
+          set -euo pipefail
+
+          # INDI Core was installed from source, not from a Debian package.
+          # make_deb_pkgs copies this metadata into the package build directory.
+          tyr_debian=indi-source/debian/indi-tyr
+          if [[ -d "$tyr_debian" ]]; then
+            source scripts_repo/.github/scripts/debian-package-helpers.sh
+            shlibs="$tyr_debian/shlibs.local"
+            touch "$shlibs"
+            debian_write_private_shlibs "$shlibs" libindi1 "$INDI_CORE_STAGE"
+            sort -u -o "$shlibs" "$shlibs"
+            grep -E '^libindidriver [0-9]+ libindi1$' "$shlibs"
+          fi
+
       - name: Determine release metadata
         id: release_meta
         run: |
@@ -412,14 +428,16 @@ jobs:
             absolute_debs+=("$(readlink -f "$deb")")
           done
 
-          # INDI Core is built and staged by this job but its libindi1 package
-          # is published by the separate PINS workflow. Supply validation-only
-          # metadata so APT can check every other relationship in this repo.
-          libindi_provider="$(scripts_repo/.github/scripts/create-validation-provider-package.sh \
-            libindi1 \
-            "$INDI_CORE_VERSION" \
-            /tmp)"
-          absolute_debs+=("$libindi_provider")
+          # INDI Core is built and staged here, but PINS publishes its
+          # libindi1 and indi-bin packages separately. Model both for the
+          # dry-run only (indi-tyr also requires indi-bin >= 2.2.5).
+          for core_package in libindi1 indi-bin; do
+            core_provider="$(scripts_repo/.github/scripts/create-validation-provider-package.sh \
+              "$core_package" \
+              "$INDI_CORE_VERSION" \
+              /tmp)"
+            absolute_debs+=("$core_provider")
+          done
 
           apt-get update
           apt-get install --dry-run --no-install-recommends "${absolute_debs[@]}"
