@@ -8,8 +8,8 @@ permissions:
 
 env:
   DEBIAN_FRONTEND: noninteractive
-  INDI_3RDPARTY_VERSION: 2.2.5
-  INDI_CORE_VERSION: 2.2.5
+  INDI_3RDPARTY_VERSION: 2.2.6
+  INDI_CORE_VERSION: 2.2.6
   INDI_CORE_STAGE: /tmp/indi-core-stage
 
 jobs:
