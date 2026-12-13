@@ -61,6 +61,33 @@ jobs:
             exit 1
           fi
 
+          # indi-libcamera must link against the camera stack Raspberry Pi OS
+          # ships (libcamera rpt, librpicam-app1 from rpicam-apps). A private
+          # librpicam-app build overwrites files owned by rpicam-apps-core and
+          # librpicam-app1, so dpkg refuses to install it on a Pi.
+          # The keyring is a byte copy of raspberrypi-archive-keyring's file.
+          keyring=/usr/share/keyrings/raspberrypi-archive-keyring.pgp
+          install -m 644 scripts_repo/.github/keys/raspberrypi-archive-keyring.pgp "$keyring"
+          echo "3a29901549ae65a910de13a32551e6eea7f45ba1fd70f0cb67e5c70d98488071  $keyring" | sha256sum -c -
+          cat > /etc/apt/sources.list.d/raspberrypi.sources <<EOF
+          Types: deb
+          URIs: http://archive.raspberrypi.com/debian/
+          Suites: trixie
+          Components: main
+          Signed-By: $keyring
+          EOF
+          # Take only the camera stack from the Raspberry Pi archive; every
+          # other build dependency keeps coming from Debian.
+          cat > /etc/apt/preferences.d/raspberrypi-camera <<'EOF'
+          Package: *
+          Pin: origin archive.raspberrypi.com
+          Pin-Priority: 100
+
+          Package: libcamera* libpisp* librpicam-app* rpicam-apps*
+          Pin: origin archive.raspberrypi.com
+          Pin-Priority: 600
+          EOF
+
           apt-get update
 
       - name: Install Build Dependencies
@@ -123,6 +150,7 @@ jobs:
             libglib2.0-dev \
             libaravis-dev \
             libcamera-dev \
+            librpicam-app-dev \
             libnutclient-dev \
             libmosquitto-dev \
             meson \
@@ -130,6 +158,15 @@ jobs:
             doxygen \
             libexif-dev \
             libpng-dev
+
+          # Fail early if the camera stack did not come from Raspberry Pi OS.
+          for pkg in libcamera-dev librpicam-app-dev; do
+            version="$(dpkg-query -W -f='${Version}' "$pkg")"
+            source="$(dpkg-query -W -f='${source:Package}' "$pkg")"
+            echo "$pkg $version (source $source)"
+          done
+          [[ "$(dpkg-query -W -f='${Version}' libcamera-dev)" == *+rpt* ]]
+          [[ "$(dpkg-query -W -f='${source:Package}' librpicam-app-dev)" == rpicam-apps ]]
 
       - name: Prepare pinned SDK and camera library sources
         run: scripts_repo/.github/scripts/prepare-source-dependencies.sh indi-source
@@ -426,6 +463,23 @@ jobs:
           absolute_debs=()
           for deb in "${debs[@]}"; do
             absolute_debs+=("$(readlink -f "$deb")")
+            # These paths belong to Raspberry Pi OS's rpicam-apps packages;
+            # shipping them again makes dpkg refuse the install on a Pi.
+            if dpkg-deb -c "$deb" | grep -E 'librpicam_app\.so|/rpicam-apps-postproc/|/rpi-camera-assets/'; then
+              echo "$(basename "$deb") ships files owned by Raspberry Pi OS camera packages." >&2
+              exit 1
+            fi
+          done
+
+          for deb in "${debs[@]}"; do
+            if [[ "$(dpkg-deb -f "$deb" Package)" == indi-libcamera ]]; then
+              depends="$(dpkg-deb -f "$deb" Depends)"
+              echo "indi-libcamera Depends: $depends"
+              grep -Eq '(^|[ ,])librpicam-app1([ ,(]|$)' <<<"$depends" || {
+                echo "indi-libcamera does not depend on Raspberry Pi OS librpicam-app1." >&2
+                exit 1
+              }
+            fi
           done
 
           # INDI Core is built and staged here, but PINS publishes its
