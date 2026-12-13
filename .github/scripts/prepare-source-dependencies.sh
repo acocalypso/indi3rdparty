@@ -35,59 +35,7 @@ sed -i 's/dh $@$/dh $@ --buildsystem=cmake --sourcedirectory=libbno08x/' \
 # Include the pkg-config metadata installed outside the library directory.
 echo 'usr/share/pkgconfig/' >> "$source_root/debian/libbno08x/libbno08x-dev.install"
 
-fetch_source https://github.com/raspberrypi/rpicam-apps.git \
-  eb293b0552484c35dbddf7788badf42c709a4783 librpicam-app
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-python3 "$script_dir/patch-rpicam-libcamera.py" "$source_root/librpicam-app"
-# Build against Debian's libcamera without Raspberry Pi-only control extensions.
-# The INDI driver uses the library; command-line applications are unnecessary.
-sed -i "/^subdir('apps')$/d; /^subdir('utils')$/d" "$source_root/librpicam-app/meson.build"
-packaging="$source_root/debian/librpicam-app"
-mkdir -p "$packaging"
-echo 10 > "$packaging/compat"
-cat > "$packaging/control" <<'EOF'
-Source: librpicam-app
-Section: libs
-Priority: optional
-Maintainer: PINS CI <noreply@github.com>
-Build-Depends: debhelper (>= 10), meson, ninja-build, pkg-config, libcamera-dev, libboost-program-options-dev, libexif-dev, libjpeg-dev, libtiff-dev, libpng-dev
-Standards-Version: 4.7.0
-
-Package: librpicam-app
-Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
-Description: rpicam-apps camera library for INDI
-
-Package: librpicam-app-dev
-Section: libdevel
-Architecture: any
-Depends: librpicam-app (= ${binary:Version}), ${misc:Depends}, libcamera-dev
-Description: rpicam-apps development headers for INDI
-EOF
-cat > "$packaging/changelog" <<'EOF'
-librpicam-app (1.8.1-1) trixie; urgency=medium
-
-  * Build pinned rpicam-apps for the INDI libcamera driver.
-
- -- PINS CI <noreply@github.com>  Sat, 03 Oct 2026 12:00:00 +0200
-EOF
-cat > "$packaging/rules" <<'EOF'
-#!/usr/bin/make -f
-export DEB_BUILD_OPTIONS = parallel=$(shell nproc)
-%:
-	dh $@ --buildsystem=meson --sourcedirectory=librpicam-app
-override_dh_auto_configure:
-	dh_auto_configure -- -Dwerror=false -Ddisable_rpi_features=true -Denable_libav=disabled -Denable_drm=disabled -Denable_egl=disabled -Denable_qt=disabled -Denable_opencv=disabled -Denable_tflite=disabled -Denable_hailo=disabled -Ddownload_hailo_models=false
-EOF
-cat > "$packaging/librpicam-app.install" <<'EOF'
-usr/lib/*/librpicam_app.so.*
-usr/lib/*/rpicam-apps-postproc/
-usr/share/rpi-camera-assets/
-EOF
-cat > "$packaging/librpicam-app-dev.install" <<'EOF'
-usr/include/
-usr/lib/*/librpicam_app.so
-usr/lib/*/pkgconfig/
-EOF
-cp "$source_root/librpicam-app/license.txt" "$packaging/copyright"
+# indi-libcamera builds against Raspberry Pi OS's own librpicam-app-dev and
+# libcamera-dev (see build-arm64.yml). Do not package rpicam-apps here: its
+# files belong to rpicam-apps-core and librpicam-app1 on Raspberry Pi OS.
 find "$source_root/debian" -type f -name rules -exec chmod +x {} +

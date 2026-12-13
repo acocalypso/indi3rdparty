@@ -61,4 +61,21 @@ if [[ -f "$debian_root/libfishcamp/libfishcamp.install" ]]; then
   sed -i 's|^lib/firmware/|usr/lib/firmware/|' "$debian_root/libfishcamp/libfishcamp.install"
 fi
 
+# indi-libcamera probes for properties::PixelArrayArea with
+# check_cxx_source_compiles, which also links the probe but without
+# libcamera, so the check always fails and the driver falls back to
+# PixelArraySize, which Raspberry Pi OS's libcamera no longer has. The probe
+# only needs to compile.
+libcamera_cmake="$source_root/indi-libcamera/CMakeLists.txt"
+if [[ -f "$libcamera_cmake" ]] && ! grep -q 'CMAKE_TRY_COMPILE_TARGET_TYPE' "$libcamera_cmake"; then
+  grep -q '^set(CMAKE_REQUIRED_FLAGS "-std=c++20")$' "$libcamera_cmake" || {
+    echo "indi-libcamera PixelArrayArea probe changed upstream: $libcamera_cmake" >&2
+    exit 1
+  }
+  sed -i \
+    -e 's/^set(CMAKE_REQUIRED_FLAGS "-std=c++20")$/&\nset(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)/' \
+    -e 's/^unset(CMAKE_REQUIRED_FLAGS)$/&\nunset(CMAKE_TRY_COMPILE_TARGET_TYPE)/' \
+    "$libcamera_cmake"
+fi
+
 echo "Applied Debian Trixie metadata compatibility fixes."

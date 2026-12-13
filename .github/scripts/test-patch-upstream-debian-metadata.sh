@@ -62,6 +62,15 @@ printf '%s\n' 'lib/firmware/gdr_usb.hex' 'usr/lib/*/libfishcamp.so.1' > "$fixtur
 printf '%s\n' '#!/usr/bin/make -f' > "$fixture/debian/indi-atik-efw/rules"
 chmod 0644 "$fixture/debian/indi-atik-efw/rules"
 
+mkdir -p "$fixture/indi-libcamera"
+cat > "$fixture/indi-libcamera/CMakeLists.txt" <<'EOF'
+set(CMAKE_REQUIRED_INCLUDES ${LibCamera_INCLUDE_DIR})
+set(CMAKE_REQUIRED_FLAGS "-std=c++20")
+check_cxx_source_compiles("int main() { return 0; }" HAVE_LIBCAMERA_PIXEL_ARRAY_AREA)
+unset(CMAKE_REQUIRED_INCLUDES)
+unset(CMAKE_REQUIRED_FLAGS)
+EOF
+
 # Applying the compatibility patch twice must not duplicate relationships.
 "$script_dir/patch-upstream-debian-metadata.sh" "$fixture"
 "$script_dir/patch-upstream-debian-metadata.sh" "$fixture"
@@ -98,5 +107,11 @@ fi
 }
 grep -Fxq 'usr/lib/firmware/gdr_usb.hex' "$fixture/debian/libfishcamp/libfishcamp.install"
 grep -Fxq 'usr/lib/*/libfishcamp.so.1' "$fixture/debian/libfishcamp/libfishcamp.install"
+
+[[ "$(grep -c '^set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)$' "$fixture/indi-libcamera/CMakeLists.txt")" -eq 1 ]] || {
+  echo "indi-libcamera probe is not compile-only, or the change was duplicated" >&2
+  exit 1
+}
+[[ "$(grep -c '^unset(CMAKE_TRY_COMPILE_TARGET_TYPE)$' "$fixture/indi-libcamera/CMakeLists.txt")" -eq 1 ]]
 
 echo "Upstream Debian metadata patch tests passed."
