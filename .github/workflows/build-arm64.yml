@@ -2,6 +2,11 @@ name: Build ARM64 Debs
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Create the GitHub release (off for a test build)
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -503,6 +508,7 @@ jobs:
           path: indi-source/dist/*.deb
 
       - name: Create Release
+        if: ${{ inputs.publish }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.release_meta.outputs.tag }}
